@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Ninja - Browser Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            aspect-ratio: 4/3;
+            background: linear-gradient(180deg, #87CEEB 0%, #E0F6FF 100%);
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+        
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+            touch-action: none;
+        }
+        
+        .hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        
+        .score {
+            font-size: 32px;
+        }
+        
+        .lives {
+            font-size: 24px;
+            display: flex;
+            gap: 8px;
+        }
+        
+        .game-over-screen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 100;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 30px;
+        }
+        
+        .game-over-screen.show {
+            display: flex;
+        }
+        
+        .game-over-text {
+            font-size: 64px;
+            font-weight: bold;
+            color: white;
+            text-shadow: 4px 4px 8px rgba(0, 0, 0, 0.8);
+        }
+        
+        .final-score {
+            font-size: 48px;
+            color: #FFD700;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+        }
+        
+        .restart-btn {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: #FF6B6B;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            transition: transform 0.2s, background 0.2s;
+        }
+        
+        .restart-btn:hover {
+            background: #FF5252;
+            transform: scale(1.05);
+        }
+        
+        .restart-btn:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div class="hud">
+            <div class="score" id="scoreDisplay">Score: 0</div>
+            <div class="lives" id="livesDisplay">❤️❤️❤️</div>
+        </div>
+        <div class="game-over-screen" id="gameOverScreen">
+            <div class="game-over-text">Game Over!</div>
+            <div class="final-score" id="finalScore">Score: 0</div>
+            <button class="restart-btn" onclick="restartGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Set canvas size
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Game variables
+        let score = 0;
+        let lives = 3;
+        let gameOver = false;
+        let particles = [];
+        let fruits = [];
+        let sliceTrail = [];
+        
+        const fruitTypes = [
+            { name: 'apple', color: '#FF4444', points: 10 },
+            { name: 'banana', color: '#FFD700', points: 10 },
+            { name: 'orange', color: '#FFA500', points: 10 },
+            { name: 'watermelon', color: '#FF6B9D', points: 15 },
+            { name: 'grape', color: '#9966FF', points: 15 }
+        ];
+        
+        class Fruit {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = canvas.height;
+                this.type = fruitTypes[Math.floor(Math.random() * fruitTypes.length)];
+                this.radius = 20 + Math.random() * 15;
+                this.velocityX = (Math.random() - 0.5) * 8;
+                this.velocityY = -12 - Math.random() * 4;
+                this.rotation = Math.random() * Math.PI * 2;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.2;
+                this.sliced = false;
+                this.gravity = 0.3;
+            }
+            
+            update() {
+                this.velocityY += this.gravity;
+                this.x += this.velocityX;
+                this.y += this.velocityY;
+                this.rotation += this.rotationSpeed;
+                
+                if (this.y > canvas.height + 50) {
+                    if (!this.sliced) {
+                        lives--;
+                        updateLives();
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                    return false;
+                }
+                return true;
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                
+                // Draw fruit circle
+                ctx.fillStyle = this.type.color;
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Draw shine
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+                ctx.beginPath();
+                ctx.arc(-this.radius * 0.3, -this.radius * 0.3, this.radius * 0.3, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.restore();
+            }
+            
+            isSliced(x, y) {
+                const dx = this.x - x;
+                const dy = this.y - y;
+                return Math.sqrt(dx * dx + dy * dy) < this.radius;
+            }
+            
+            slice() {
+                this.sliced = true;
+                score += this.type.points;
+                updateScore();
+                createParticles(this.x, this.y, this.type.color);
+            }
+        }
+        
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.radius = Math.random() * 6 + 4;
+                this.velocityX = (Math.random() - 0.5) * 12;
+                this.velocityY = (Math.random() - 0.5) * 12 - 2;
+                this.gravity = 0.2;
+                this.life = 1;
+                this.decay = Math.random() * 0.01 + 0.015;
+            }
+            
+            update() {
+                this.velocityY += this.gravity;
+                this.x += this.velocityX;
+                this.y += this.velocityY;
+                this.life -= this.decay;
+                return this.life > 0;
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = this.life;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+        
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 15; i++) {
+                particles.push(new Particle(x, y, color));
+            }
+        }
+        
+        function spawnFruit() {
+            if (!gameOver && Math.random() < 0.02) {
+                fruits.push(new Fruit());
+            }
+        }
+        
+        function updateScore() {
+            document.getElementById('scoreDisplay').textContent = `Score: ${score}`;
+        }
+        
+        function updateLives() {
+            const livesDisplay = document.getElementById('livesDisplay');
+            livesDisplay.textContent = '❤️'.repeat(Math.max(0, lives));
+        }
+        
+        function endGame() {
+            gameOver = true;
+            document.getElementById('finalScore').textContent = `Score: ${score}`;
+            document.getElementById('gameOverScreen').classList.add('show');
+        }
+        
+        function restartGame() {
+            score = 0;
+            lives = 3;
+            gameOver = false;
+            fruits = [];
+            particles = [];
+            sliceTrail = [];
+            updateScore();
+            updateLives();
+            document.getElementById('gameOverScreen').classList.remove('show');
+            gameLoop();
+        }
+        
+        // Input handling
+        let isSlicing = false;
+        
+        canvas.addEventListener('mousedown', () => {
+            isSlicing = true;
+            sliceTrail = [];
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            if (!isSlicing || gameOver) return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+            
+            sliceTrail.push({ x, y });
+            if (sliceTrail.length > 20) sliceTrail.shift();
+            
+            // Check fruit collisions
+            for (let fruit of fruits) {
+                if (!fruit.sliced && fruit.isSliced(x, y)) {
+                    fruit.slice();
+                }
+            }
+        });
+        
+        canvas.addEventListener('mouseup', () => {
+            isSlicing = false;
+            sliceTrail = [];
+        });
+        
+        // Touch support
+        canvas.addEventListener('touchstart', () => {
+            isSlicing = true;
+            sliceTrail = [];
+        });
+        
+        canvas.addEventListener('touchmove', (e) => {
+            if (!isSlicing || gameOver) return;
+            e.preventDefault();
+            
+            const rect = canvas.getBoundingClientRect();
+            for (let touch of e.touches) {
+                const x = (touch.clientX - rect.left) * (canvas.width / rect.width);
+                const y = (touch.clientY - rect.top) * (canvas.height / rect.height);
+                
+                sliceTrail.push({ x, y });
+                if (sliceTrail.length > 20) sliceTrail.shift();
+                
+                // Check fruit collisions
+                for (let fruit of fruits) {
+                    if (!fruit.sliced && fruit.isSliced(x, y)) {
+                        fruit.slice();
+                    }
+                }
+            }
+        });
+        
+        canvas.addEventListener('touchend', () => {
+            isSlicing = false;
+            sliceTrail = [];
+        });
+        
+        function gameLoop() {
+            // Clear canvas
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Spawn new fruits
+            spawnFruit();
+            
+            // Update and draw fruits
+            fruits = fruits.filter(fruit => fruit.update());
+            fruits.forEach(fruit => fruit.draw());
+            
+            // Update and draw particles
+            particles = particles.filter(p => p.update());
+            particles.forEach(p => p.draw());
+            
+            // Draw slice trail
+            if (sliceTrail.length > 1) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.moveTo(sliceTrail[0].x, sliceTrail[0].y);
+                for (let i = 1; i < sliceTrail.length; i++) {
+                    ctx.lineTo(sliceTrail[i].x, sliceTrail[i].y);
+                }
+                ctx.stroke();
+            }
+            
+            if (!gameOver) {
+                requestAnimationFrame(gameLoop);
+            }
+        }
+        
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
